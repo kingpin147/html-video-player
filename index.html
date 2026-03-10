@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>High-Performance Full-Screen Loop</title>
+    <!-- Combined Premium Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #000000;
+            --primary: #ffffff;
+            --accent: #ff0000;
+            --glass: rgba(255, 255, 255, 0.1);
+            --glass-hover: rgba(255, 255, 255, 0.2);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body,
+        html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg);
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Essential for full-screen cover effect */
+        #viewport {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            background: #000;
+            overflow: hidden;
+        }
+
+        #yt-player {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 100vw;
+            height: 100vh;
+            transform: translate(-50%, -50%);
+            /* Prevents any accidental interaction */
+            pointer-events: none;
+        }
+
+        /* Aspect ratio handling for true full screen cover */
+        @media (min-aspect-ratio: 16/9) {
+            #yt-player {
+                height: 56.25vw;
+                /* 9/16 * 100 */
+                width: 100vw;
+            }
+        }
+
+        @media (max-aspect-ratio: 16/9) {
+            #yt-player {
+                width: 177.78vh;
+                /* 16/9 * 100 */
+                height: 100vh;
+            }
+        }
+
+        /* Protective layer to ensure no YouTube UI interaction */
+        #ui-shield {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            cursor: default;
+        }
+
+        /* Premium Minimalist Stop Button */
+        #stop-trigger {
+            position: fixed;
+            bottom: 30px;
+            right: 30px;
+            z-index: 10;
+            background: var(--glass);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            color: white;
+            padding: 12px 24px;
+            border-radius: 50px;
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 1px;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            opacity: 0.4;
+        }
+
+        #stop-trigger:hover {
+            background: var(--primary);
+            color: black;
+            opacity: 1;
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px rgba(255, 255, 255, 0.1);
+        }
+
+        .icon {
+            width: 12px;
+            height: 12px;
+            background: currentColor;
+            clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+            /* Square for stop */
+        }
+
+        .playing .icon {
+            clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+        }
+
+        .paused .icon {
+            clip-path: polygon(0 0, 100% 50%, 0 100%);
+            /* Triangle for play */
+        }
+
+        /* Subtle hint for initial interaction */
+        #status-bar {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            color: rgba(255, 255, 255, 0.3);
+            font-size: 12px;
+            z-index: 10;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="status-bar">Cinematic View • Active</div>
+
+    <div id="viewport">
+        <!-- The 'allow' attribute is the modern way to signal autoplay permission -->
+        <div id="yt-player"></div>
+        <div id="ui-shield"></div>
+    </div>
+
+    <button id="stop-trigger" class="playing">
+        <div class="icon"></div>
+        <span id="btn-text">STOP LOOP</span>
+    </button>
+
+    <script>
+        let player;
+        const videoId = 'hDr_M06Fkyg';
+        const button = document.getElementById('stop-trigger');
+        const btnText = document.getElementById('btn-text');
+
+        // 1. Initialize API
+        const tag = document.createElement('script');
+        tag.src = "https://www.youtube.com/iframe_api";
+        const firstScriptTag = document.getElementsByTagName('script')[0];
+        firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+        function onYouTubeIframeAPIReady() {
+            player = new YT.Player('yt-player', {
+                videoId: videoId,
+                playerVars: {
+                    'autoplay': 1,
+                    'controls': 0,
+                    'rel': 0,
+                    'showinfo': 0,
+                    'modestbranding': 1,
+                    'loop': 1,
+                    'playlist': videoId,
+                    'iv_load_policy': 3,
+                    'disablekb': 1,
+                    'mute': 0 // We WANT sound, but browser might block it
+                },
+                events: {
+                    'onReady': onPlayerReady,
+                    'onStateChange': onPlayerStateChange
+                }
+            });
+        }
+
+        function onPlayerReady(event) {
+            // Attempt autoplay with sound
+            event.target.playVideo();
+
+            // THE "BYPASS":
+            // Check after a short delay if the video is actually playing.
+            // If it's NOT playing (status 2 or 5), it's likely BLOCKED by the browser.
+            setTimeout(() => {
+                const state = player.getPlayerState();
+                if (state !== 1) { // 1 = YT.PlayerState.PLAYING
+                    console.warn("Autoplay with sound blocked. Bypassing with muted autoplay...");
+                    player.mute();
+                    player.playVideo();
+
+                    // Add listener to unmute on the VERY first click anywhere on the page
+                    document.body.addEventListener('click', () => {
+                        player.unMute();
+                        console.log("Unmuted via user interaction.");
+                    }, { once: true });
+                }
+            }, 800);
+        }
+
+        function onPlayerStateChange(event) {
+            // 0-LAG LOOPING: Manually restart when ended
+            if (event.data === YT.PlayerState.ENDED) {
+                player.playVideo();
+            }
+        }
+
+        // CONTROL LOGIC
+        button.addEventListener('click', (e) => {
+            e.stopPropagation(); // Don't trigger the body unmute
+            const state = player.getPlayerState();
+
+            if (state === 1) { // Currently playing
+                player.pauseVideo();
+                button.className = 'paused';
+                btnText.textContent = 'RESUME LOOP';
+            } else {
+                player.playVideo();
+                player.unMute(); // Interaction guarantees sound can be enabled
+                button.className = 'playing';
+                btnText.textContent = 'STOP LOOP';
+            }
+        });
+
+        // Ensure responsiveness without lags on window resize
+        let resizeTimer;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                // The CSS handles aspect ratio, but we could trigger reflow here if needed
+            }, 100);
+        });
+    </script>
+</body>
+
+</html>
